@@ -1,0 +1,30 @@
+# Зависимости
+node_modules/
+
+# Playwright — артефакты прогонов
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Allure — отчёты и сырые данные
+allure-results/
+allure-report/
+
+# Переменные окружения
+.env
+.env.local
+.env.*.local
+
+# IDE и ОС
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Логи
+*.log
+npm-debug.log*
+
+# Кэш OpenCode (если появится)
+.opencode/cache/
