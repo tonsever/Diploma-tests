@@ -54,11 +54,76 @@ export type NewsApiMockOptions = {
 /** Возвращаемое значение фикстуры mockNewsApi: массив URL фактических запросов к API. */
 export type MockNewsApiInstaller = (options?: NewsApiMockOptions) => { requests: string[] };
 
+// --- GitHub commits mock (specs/about.spec.md, раздел 8.2) ---
+
+/**
+ * Паттерн перехвата GitHub API коммитов (единая точка; если репозиторий сменится — обновить здесь).
+ */
+export const GITHUB_API_PATTERN = '**/api.github.com/repos/tonsever/Diploma/commits**';
+
+/**
+ * Форма коммита GitHub API (то поле, которое читает приложение: specs/about.spec.md, раздел 4.2).
+ */
+export interface GitHubCommit {
+  sha: string;
+  html_url: string;
+  /** null воспроизводит хрупкость рендера (TC-11): приложение читает author.avatar_url без защиты. */
+  author: { avatar_url: string } | null;
+  commit: {
+    committer: { name: string; email: string; date: string };
+    message: string;
+  };
+}
+
+/**
+ * Детерминированный мок-коммит №i (0-based) в формате GitHub API.
+ * opts.withNullAuthor → author = null (сценарий TC-11).
+ */
+export function makeCommit(i: number, opts?: { withNullAuthor?: boolean }): GitHubCommit {
+  const sha = `mockcommit${String(i).padStart(4, '0')}`;
+  return {
+    sha,
+    html_url: `https://github.com/tonsever/Diploma/commit/${sha}`,
+    author: opts?.withNullAuthor ? null : { avatar_url: TINY_PNG },
+    commit: {
+      committer: {
+        name: `Committer ${i + 1}`,
+        email: `committer${i + 1}@example.com`,
+        date: '2026-12-21T10:00:00.000Z',
+      },
+      message: `Commit message ${i + 1}`,
+    },
+  };
+}
+
+/**
+ * Фабрика массива из `count` детерминированных мок-коммитов (порядок сохраняется).
+ * opts.nullAuthorAt — индексы коммитов (0-based), у которых author = null (TC-11).
+ */
+export function makeCommits(count: number, opts?: { nullAuthorAt?: number[] }): GitHubCommit[] {
+  const nullAuthorAt = new Set(opts?.nullAuthorAt ?? []);
+  return Array.from({ length: count }, (_, i) => makeCommit(i, { withNullAuthor: nullAuthorAt.has(i) }));
+}
+
+export type GitHubApiMockOptions = {
+  /** HTTP-статус ответа мок-API (по умолчанию 200; >= 400 имитирует ошибку/rate-limit). */
+  status?: number;
+  /** Имитация сетевой ошибки (route.abort()). */
+  abort?: boolean;
+  /** Фабрика коммитов (по умолчанию makeCommits(20)). */
+  commitsFactory?: () => GitHubCommit[];
+};
+
+/** Возвращаемое значение фикстуры mockGitHubApi: массив URL фактических запросов к API. */
+export type MockGitHubApiInstaller = (options?: GitHubApiMockOptions) => { requests: string[] };
+
 type MyFixtures = {
   homePage: HomePage;
   aboutPage: AboutPage;
   /** Устанавливает page.route на API новостей; возвращает функцию-установщик с накопителем запросов. */
   mockNewsApi: MockNewsApiInstaller;
+  /** Устанавливает page.route на GitHub API коммитов; возвращает функцию-установщик с накопителем запросов. */
+  mockGitHubApi: MockGitHubApiInstaller;
 };
 
 export const test = base.extend<MyFixtures>({
@@ -91,6 +156,31 @@ export const test = base.extend<MyFixtures>({
             body: JSON.stringify({ status: 'ok', totalResults: articles.length, articles }),
           });
         }
+      });
+
+      return { requests };
+    };
+
+    await use(install);
+  },
+  mockGitHubApi: async ({ page }, use) => {
+    const install: MockGitHubApiInstaller = (options = {}) => {
+      const requests: string[] = [];
+      const { status = 200, abort = false, commitsFactory = () => makeCommits(20) } = options;
+
+      page.route(GITHUB_API_PATTERN, (route) => {
+        requests.push(route.request().url());
+
+        if (abort) {
+          route.abort();
+          return;
+        }
+
+        route.fulfill({
+          status,
+          contentType: 'application/json',
+          body: JSON.stringify(commitsFactory()),
+        });
       });
 
       return { requests };
